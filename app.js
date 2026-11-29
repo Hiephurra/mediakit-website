@@ -37,7 +37,7 @@ function tomTilstand() {
     app: 'husholdningsbudsjett', versjon: 1,
     innstillinger: { navn: 'Husholdningsøkonomi', sporAlltid: 'ruter|flytoget|\\bvy\\b|skyss|entur', kort: STANDARD_KORT },
     poster: STANDARD_POSTER.map(n => ({ navn: n, budsjett: 0 })),
-    faste: [], personer: [], transaksjoner: [], historikk: [], ekstra: [], overfort: {},
+    faste: [], personer: [], transaksjoner: [], historikk: [], ekstra: [], overfort: {}, kontoer: [], oppgjor: {},
   };
 }
 function normaliser(s) {
@@ -55,6 +55,8 @@ function normaliser(s) {
   for (const k of ['poster', 'faste', 'personer', 'transaksjoner', 'historikk', 'ekstra']) if (!Array.isArray(t[k])) t[k] = [];
   t.transaksjoner.sort((a, b) => a.dato.localeCompare(b.dato));
   if (!t.overfort || typeof t.overfort !== 'object') t.overfort = {};
+  if (!Array.isArray(t.kontoer)) t.kontoer = [];
+  if (!t.oppgjor || typeof t.oppgjor !== 'object') t.oppgjor = {};
   return t;
 }
 function lesTilstand() {
@@ -72,7 +74,7 @@ function lagre() {
 }
 
 /* Tidsstempler per del og per transaksjon, så to telefoner kan slås sammen uten å miste noe */
-const SEKSJONER = ['poster', 'faste', 'personer', 'historikk', 'ekstra', 'overfort', 'innstillinger'];
+const SEKSJONER = ['poster', 'faste', 'personer', 'historikk', 'ekstra', 'overfort', 'innstillinger', 'kontoer', 'oppgjor'];
 let bilde = null;
 function stempel() {
   const naa = Date.now();
@@ -174,7 +176,7 @@ function klassifiser(t) {
   let sporAlltid = null;
   try { sporAlltid = S.innstillinger.sporAlltid ? new RegExp(S.innstillinger.sporAlltid, 'i') : null; } catch (e) { sporAlltid = null; }
   const k = nokkel(tekst);
-  const historikk = k ? S.transaksjoner.filter(x => x !== t && x.status !== 'bekreft' && nokkel(x.tekst) === k).slice(-25) : [];
+  const historikk = k ? S.transaksjoner.filter(x => x !== t && x.status !== 'bekreft' && !x.delAv && nokkel(x.tekst) === k).slice(-25) : [];
   const telling = {};
   // Engangsutfall (utlegg for andre, refusjon, svindel …) skal ikke styre neste kjøp i samme butikk
   const engang = /^utelatt:(?!Innbetaling|Jobb)/;
@@ -364,7 +366,7 @@ function matchVipps() {
   const vipps = S.innstillinger.vipps.filter(v => !v.t && !v.forslag).sort((a, b) => a.dato.localeCompare(b.dato));
   for (const v of vipps) {
     const g = 'Utlegg ' + v.person, vindu = Number.isInteger(v.belop) ? 3 : 10;
-    const kand = S.transaksjoner.filter(t => !brukt.has(t.id) && t.belop > 0 && Math.abs(t.belop - v.belop) < 0.005
+    const kand = S.transaksjoner.filter(t => !brukt.has(t.id) && !t.delAv && t.belop > 0 && Math.abs(t.belop - v.belop) < 0.005
       && (t.status === 'fort' || t.status === 'bekreft' || (t.status === 'utelatt' && (t.grunn === g || t.grunn === 'Utlegg for andre')))
       && dagerMellom(t.dato, v.dato) >= 0 && dagerMellom(t.dato, v.dato) <= vindu);
     if (!kand.length) continue;
@@ -438,7 +440,7 @@ function tegn() {
   const tel = $('#svar-teller'); tel.hidden = !antSvar; tel.textContent = antSvar;
   document.querySelectorAll('#faner button').forEach(b => b.classList.toggle('aktiv', b.dataset.fane === fane));
   const el = $('#innhold');
-  el.innerHTML = ({ oversikt: visOversikt, svar: visSvar, importer: visImporter, overforing: visOverforing, transaksjoner: visTransaksjoner, budsjett: visBudsjett, arkiv: visArkiv, innstillinger: visInnstillinger }[fane])();
+  el.innerHTML = ({ oversikt: visOversikt, svar: visSvar, importer: visImporter, overforing: visOverforing, avstemming: visAvstemming, transaksjoner: visTransaksjoner, budsjett: visBudsjett, arkiv: visArkiv, innstillinger: visInnstillinger }[fane])();
   etterTegning();
 }
 function etterTegning() {
@@ -668,12 +670,13 @@ function transTabell(liste, redigerbar = true) {
   if (!liste.length) return '<p class="muted">Ingen transaksjoner.</p>';
   return `<table><thead><tr><th>Dato</th><th>Tekst</th><th class="skjul-mobil">Kort</th><th class="tall">Beløp</th><th>Plassering</th><th class="skjul-mobil">Merknad</th><th></th></tr></thead><tbody>${liste.map(t => `<tr>
     <td style="white-space:nowrap">${datoNo(t.dato)}</td><td>${esc(t.tekst)}</td><td class="skjul-mobil">${esc(kortNavn(t.kort))}</td>
-    <td class="tall">${krD(t.belop)}${t.status === 'fort' && t.fort != null && t.fort !== t.belop ? `<br><span class="liten-tekst">ført ${krD(t.fort)}</span>` : ''}</td>
+    <td class="tall">${krD(t.belop)}${t.status === 'fort' && t.fort != null && t.fort !== t.belop ? `<br><span class="liten-tekst">ført ${krD(t.fort)}</span>` : ''}${t.delAv ? '<br><span class="liten-tekst">del av kjøp</span>' : ''}</td>
     <td>${redigerbar ? utfallValg(t, false) : `<span class="chip ${t.status}">${esc(t.status === 'bekreft' ? 'Trenger svar' : utfallTekst(utfallsnokkel(t)))}</span>`}</td>
     <td class="skjul-mobil">${redigerbar ? `<input data-act="merknad" data-id="${t.id}" value="${esc(t.merknad)}" style="width:100%;min-width:120px">` : esc(t.merknad)}</td>
     <td style="white-space:nowrap">
       <button class="ikon-knapp" title="${t.kvittering ? 'Vis kvittering' : 'Legg til kvittering'}" data-act="${t.kvittering ? 'vis-kv' : 'ny-kv'}" data-id="${t.id}">${t.kvittering ? '🧾' : '📎'}</button>
-      ${redigerbar ? `<button class="ikon-knapp" title="Før bare en del av beløpet" data-act="delvis" data-id="${t.id}">½</button>` : ''}
+      ${redigerbar && t.status === 'fort' && !t.delAv ? `<button class="ikon-knapp" title="Del på flere poster" data-act="del-opp" data-id="${t.id}">✂</button>` : ''}
+      ${redigerbar && t.delAv ? `<button class="ikon-knapp" title="Angre delingen (beløpet går tilbake)" data-act="angre-del" data-id="${t.id}">↩</button>` : ''}
       ${redigerbar && t.kilde === 'manuell' ? `<button class="ikon-knapp" title="Slett" data-act="slett-trans" data-id="${t.id}">🗑</button>` : ''}
     </td></tr>`).join('')}</tbody></table>`;
 }
@@ -754,6 +757,168 @@ function visInnstillinger() {
   <h2>Faresone</h2><div class="panel"><button class="fare" data-act="slett-alt">Slett alle data i denne nettleseren</button></div>`;
 }
 
+/* ---------- avstemming: budsjett mot pengene på kontoene ---------- */
+// En faktura er «åpen» fra avstemmingsstart og til den er overført. Overført kan krysses av for hele fakturaen (kort:mnd)
+// eller per post (kort:mnd|post). Kort som betales direkte fra en postkonto (f.eks. Trumf fra HUSHOLDNING) går ikke via brukskontoen.
+const avstemFra = () => S.innstillinger.avstemFra || '';
+const fKey = t => faktura(t.kort, t.dato).key;
+const iAvstemming = t => !avstemFra() || fKey(t) >= avstemFra();
+const erOverfort = t => { const k = `${t.kort}:${fKey(t)}`; return !!(S.overfort[k] || S.overfort[`${k}|${t.post}`]); };
+const kortObj = id => S.innstillinger.kort.find(k => k.id === id) || {};
+function utestaende() {
+  const m = new Map();
+  for (const t of S.transaksjoner) {
+    if (t.status !== 'fort' || !iAvstemming(t) || erOverfort(t)) continue;
+    const n = `${t.kort}:${fKey(t)}|${t.post}`;
+    if (!m.has(n)) m.set(n, { n, kort: t.kort, key: fKey(t), post: t.post, sum: 0, trans: [] });
+    const x = m.get(n); x.sum += belopFort(t); x.trans.push(t);
+  }
+  return [...m.values()].sort((a, b) => a.key.localeCompare(b.key) || a.kort.localeCompare(b.kort));
+}
+function lagKontoer() {
+  const finnes = new Set(S.kontoer.flatMap(k => k.poster || []));
+  for (const p of S.poster) if (!finnes.has(p.navn)) S.kontoer.push({ id: nyId(), navn: p.navn.toUpperCase(), poster: [p.navn], saldo: null });
+  if (!S.kontoer.some(k => k.type === 'brukskonto')) S.kontoer.push({ id: nyId(), navn: 'BRUKSKONTO', type: 'brukskonto', poster: [], saldo: null });
+}
+const kontoForPost = post => S.kontoer.find(k => (k.poster || []).includes(post));
+const tegnKr = n => `<span class="${n < -0.004 ? 'neg' : 'pos'}">${n > 0.004 ? '+' : ''}${kr(n)}</span>`;
+
+function oppgjorForFaktura(kortId, key) {
+  const trans = S.transaksjoner.filter(t => t.kort === kortId && fKey(t) === key && !(t.status === 'utelatt' && t.grunn === 'Innbetaling'));
+  const n = `${kortId}:${key}`;
+  const rader = [];
+  const fort = trans.filter(t => t.status === 'fort');
+  if (fort.length) {
+    const sum = fort.reduce((s, t) => s + belopFort(t), 0), dekket = fort.filter(erOverfort).reduce((s, t) => s + belopFort(t), 0);
+    rader.push({ navn: 'Felles (fra postkontoene)', sum, dekket, hjelp: 'Krysses av under Postkontoer' });
+  }
+  for (const p of S.personer) {
+    const l = trans.filter(t => t.status === 'privat' && t.eier === p.navn); if (!l.length) continue;
+    const sum = l.reduce((s, t) => s + t.belop, 0), k = `${n}|privat:${p.navn}`;
+    rader.push({ navn: `Privat ${p.navn}`, sum, dekket: S.oppgjor[k] ? sum : 0, boks: k, boksTekst: 'betalt inn' });
+  }
+  const vippsKoblet = new Set(S.innstillinger.vipps.filter(v => v.t).map(v => v.t));
+  for (const g of utleggGrunner()) {
+    const l = trans.filter(t => t.status === 'utelatt' && t.grunn === g); if (!l.length) continue;
+    rader.push({ navn: g, sum: l.reduce((s, t) => s + t.belop, 0), dekket: l.filter(t => vippsKoblet.has(t.id)).reduce((s, t) => s + t.belop, 0), hjelp: 'Kobles når bankfilen leses inn' });
+  }
+  for (const g of ['Utlegg for andre', 'Jobb', 'Refusjon', 'Svindel', 'Annet']) {
+    const l = trans.filter(t => t.status === 'utelatt' && t.grunn === g); if (!l.length) continue;
+    const sum = l.reduce((s, t) => s + t.belop, 0), k = `${n}|${g}`;
+    rader.push({ navn: g === 'Jobb' ? 'Jobbutlegg' : g, sum, dekket: S.oppgjor[k] ? sum : 0, boks: k, boksTekst: g === 'Jobb' ? 'refundert' : g === 'Svindel' ? 'krevd tilbake' : 'betalt inn' });
+  }
+  const ub = trans.filter(t => t.status === 'bekreft');
+  if (ub.length) rader.push({ navn: `Ikke plassert (${ub.length} trenger svar)`, sum: ub.reduce((s, t) => s + t.belop, 0), dekket: 0, svar: true });
+  const sum = rader.reduce((s, r) => s + r.sum, 0), dekket = rader.reduce((s, r) => s + r.dekket, 0);
+  return { n, kortId, key, rader, sum, dekket, mangler: Math.round((sum - dekket) * 100) / 100 };
+}
+
+function visAvstemming() {
+  if (!S.transaksjoner.length) return tomtVarsel();
+  if (!S.kontoer.length) return `<h2>Avstemming</h2><div class="panel"><p>Avstemmingen sammenligner det som er ført i budsjettet med pengene som står på kontoene. Først trengs en liste over kontoene og hvilken budsjettpost hver konto dekker.</p>
+    <button class="primar" data-act="lag-kontoer">Lag kontoliste fra budsjettpostene</button><p class="liten-tekst">Én konto per post pluss brukskontoen. Navn og kobling kan endres etterpå.</p></div>`;
+  const ute = utestaende();
+  const perPost = {}; for (const u of ute) perPost[u.post] = (perPost[u.post] || 0) + u.sum;
+  const svarApne = S.transaksjoner.filter(t => t.status === 'bekreft' && iAvstemming(t));
+  const sisteDato = S.kontoer.map(k => k.saldoDato || '').sort().pop();
+  let h = `<h2>Avstemming</h2><p class="note">Dekning = saldo på kontoen minus kjøp som er ført på posten, men ikke overført ennå. Minus betyr at pengene ikke finnes på kontoen.${sisteDato ? ` Saldo sist oppdatert ${datoNo(sisteDato)}.` : ''}</p>`;
+  if (svarApne.length) h += `<div class="varsel">${svarApne.length} kjøp (${krD(svarApne.reduce((s, t) => s + t.belop, 0))} kr) i åpne fakturaer trenger svar. Til de er plassert er dekningen ikke endelig. <button class="liten" data-act="gaa" data-fane="svar">Svar nå</button></div>`;
+  const uten = Object.keys(perPost).filter(p => !kontoForPost(p));
+  if (uten.length) h += `<div class="varsel feil">Disse postene har ingen konto: ${uten.map(esc).join(', ')}. Velg konto under «Oppsett» nederst.</div>`;
+
+  // Postkontoer
+  const post = S.kontoer.filter(k => k.type !== 'brukskonto');
+  let sumMinus = 0;
+  const rader = post.map(k => {
+    const skylder = (k.poster || []).reduce((s, p) => s + (perPost[p] || 0), 0);
+    const dekning = k.saldo == null ? null : k.saldo - skylder;
+    if (dekning != null && dekning < 0) sumMinus += dekning;
+    return { k, skylder, dekning };
+  }).sort((a, b) => (a.dekning ?? 1e12) - (b.dekning ?? 1e12));
+  if (sumMinus < 0) h += `<div class="varsel feil"><b>${rader.filter(r => r.dekning != null && r.dekning < 0).length} kontoer mangler dekning, til sammen ${kr(-sumMinus)} kr.</b> Trykk på kontoen for å se kjøpene.</div>`;
+  else if (rader.some(r => r.dekning != null)) h += `<div class="varsel ok">Alle kontoer med saldo har dekning for det som er ført.</div>`;
+  h += `<h3>Postkontoer</h3><div class="panel tabell-wrap"><table class="avstem"><thead><tr><th>Konto</th><th class="tall">Saldo</th><th class="tall">Dekning</th></tr></thead><tbody>`;
+  for (const { k, skylder, dekning } of rader) {
+    h += `<tr class="klikk" data-act="apne-konto" data-id="${k.id}"><td>${ui.apneKonto === k.id ? '▾' : '▸'} ${esc(k.navn)}${skylder ? `<br><span class="liten-tekst">skal ut ${kr(skylder)}</span>` : ''}</td>
+      <td class="tall"><input inputmode="decimal" class="saldo" data-act="saldo" data-id="${k.id}" value="${k.saldo == null ? '' : String(k.saldo).replace('.', ',')}" placeholder="saldo"></td>
+      <td class="tall"><b>${dekning == null ? '–' : tegnKr(dekning)}</b></td></tr>`;
+    if (ui.apneKonto === k.id) {
+      const l = ute.filter(u => (k.poster || []).includes(u.post));
+      h += `<tr class="detalj"><td colspan="3">${l.length ? l.map(u => `<div class="rad" style="margin:4px 0"><label><input type="checkbox" data-act="overfort" data-n="${esc(u.n)}"> overført</label>
+        <span><b>${esc(kortNavn(u.kort))} ${mndNavn(u.key).toLowerCase()}</b> · ${esc(u.post)} · <b>${krD(u.sum)}</b></span></div>
+        <div class="liten-tekst" style="margin:0 0 8px 24px">${u.trans.map(t => `${datoNo(t.dato)} ${esc(t.tekst)} ${krD(belopFort(t))}`).join('<br>')}</div>`).join('') : '<span class="muted">Ingenting ført som venter på overføring.</span>'}
+        <div class="liten-tekst">Poster: ${(k.poster || []).map(esc).join(', ') || 'ingen'}</div></td></tr>`;
+    }
+  }
+  h += `</tbody></table></div>`;
+
+  // Kortoppgjør
+  const nokler = [...new Set(S.transaksjoner.filter(t => iAvstemming(t) && !kortObj(t.kort).direkte && t.kort !== 'annet').map(t => `${t.kort}:${fKey(t)}`))].sort().reverse();
+  const opp = nokler.map(n => { const [k, key] = n.split(':'); return oppgjorForFaktura(k, key); }).filter(o => o.rader.length);
+  if (ui.apneFaktura === undefined) { const f = opp.find(o => o.mangler > 0.004); ui.apneFaktura = f ? f.n : ''; }
+  const tilGode = ute.filter(u => !kortObj(u.kort).direkte && u.kort !== 'annet').reduce((s, u) => s + u.sum, 0);
+  h += `<h3>Kortoppgjør</h3><p class="note">Hver faktura betales fra brukskontoen og skal dekkes av felles poster, private kjøp, utlegg og jobb. Det som mangler er det som ennå ikke er kommet inn. Postkontoene skylder nå brukskontoen <b>${kr(tilGode)} kr</b>.</p>`;
+  for (const o of opp) {
+    const apen = ui.apneFaktura === o.n;
+    const f = fakturaFraKey(o.kortId, o.key);
+    h += `<div class="panel faktura-kort"><div class="rad klikk" data-act="apne-faktura" data-n="${esc(o.n)}" style="margin:0;justify-content:space-between">
+      <span>${apen ? '▾' : '▸'} <b>${esc(kortNavn(o.kortId))} ${mndNavn(o.key).toLowerCase()}</b> <span class="liten-tekst">${datoNo(f.fra)}–${datoNo(f.til)} · ${kr(o.sum)} kr</span></span>
+      <span>${o.mangler > 0.004 ? `<span class="chip bekreft">mangler ${kr(o.mangler)}</span>` : '<span class="chip fort">dekket</span>'}</span></div>`;
+    if (apen) h += `<table style="margin-top:8px"><tbody>${o.rader.map(r => { const rest = r.sum - r.dekket, ok = Math.abs(rest) < 0.005;
+        return `<tr><td>${esc(r.navn)}${r.hjelp && !ok ? `<br><span class="liten-tekst">${esc(r.hjelp)}</span>` : ''}</td><td class="tall">${krD(r.sum)}${!ok && Math.abs(r.dekket) > 0.004 ? `<br><span class="liten-tekst neg">mangler ${krD(rest)}</span>` : ''}</td>
+        <td class="tall">${r.boks ? `<label class="liten-tekst"><input type="checkbox" data-act="oppgjor" data-n="${esc(r.boks)}" ${S.oppgjor[r.boks] ? 'checked' : ''}> ${r.boksTekst}</label>` : ok ? '<span class="pos">✓</span>' : r.svar ? '<button class="liten" data-act="gaa" data-fane="svar">Svar</button>' : '<span class="neg">mangler</span>'}</td></tr>`; }).join('')}
+        <tr class="sum"><td>Totalt</td><td class="tall">${krD(o.sum)}</td><td class="tall">${o.mangler > 0.004 ? `<span class="neg">−${kr(o.mangler)}</span>` : '<span class="pos">✓</span>'}</td></tr></tbody></table>`;
+    h += `</div>`;
+  }
+  if (!opp.length) h += `<p class="muted">Ingen åpne fakturaer.</p>`;
+
+  // Brukskonto
+  const bk = S.kontoer.find(k => k.type === 'brukskonto');
+  if (bk) h += `<h3>Brukskonto</h3><div class="panel"><div class="rad"><span>Saldo ${esc(bk.navn)}</span><input inputmode="decimal" class="saldo" data-act="saldo" data-id="${bk.id}" value="${bk.saldo == null ? '' : String(bk.saldo).replace('.', ',')}" placeholder="saldo"></div>
+    ${bk.saldo != null ? `<p>Når postkontoene har overført det de skylder (${kr(tilGode)} kr), står det <b>${kr(bk.saldo + tilGode)} kr</b> på ${esc(bk.navn)}, før utlegg og private oppgjør over.</p>` : ''}</div>`;
+
+  // Oppsett
+  h += `<h3><button class="liten" data-act="vis-oppsett">${ui.avstemOppsett ? '▾' : '▸'} Oppsett</button></h3>`;
+  if (ui.avstemOppsett) {
+    const fra = [...new Set(S.transaksjoner.map(fKey))].sort().reverse();
+    h += `<div class="panel"><div class="rad"><label>Avstem fra fakturamåned <select data-act="innst" data-k="avstemFra"><option value="">Alle</option>${fra.map(k => `<option value="${k}" ${avstemFra() === k ? 'selected' : ''}>${mndNavn(k)}</option>`).join('')}</select></label></div>
+      <p class="liten-tekst">Fakturaer før denne måneden regnes som ferdig oppgjort.</p>
+      ${S.innstillinger.kort.filter(k => k.id !== 'annet').map(k => `<div class="rad"><label><input type="checkbox" data-act="kort-direkte" data-id="${k.id}" ${k.direkte ? 'checked' : ''}> ${esc(k.navn)} betales direkte fra en postkonto (ikke brukskontoen)</label></div>`).join('')}</div>
+      <div class="panel tabell-wrap"><table><thead><tr><th>Konto</th><th></th></tr></thead><tbody>${S.kontoer.map(k => `<tr><td><input value="${esc(k.navn)}" data-act="konto-navn" data-id="${k.id}" style="width:100%"></td><td>${k.type === 'brukskonto' ? '<span class="liten-tekst">brukskonto</span>' : `<button class="ikon-knapp" data-act="slett-konto" data-id="${k.id}" title="Fjern">🗑</button>`}</td></tr>`).join('')}</tbody></table>
+      <button class="liten" data-act="ny-konto" style="margin-top:8px">+ Ny konto</button></div>
+      <div class="panel tabell-wrap"><table><thead><tr><th>Budsjettpost</th><th>Dekkes av konto</th></tr></thead><tbody>${S.poster.map(p => `<tr><td>${esc(p.navn)}</td><td><select data-act="post-konto" data-post="${esc(p.navn)}"><option value="">– ingen –</option>${S.kontoer.filter(k => k.type !== 'brukskonto').map(k => `<option value="${k.id}" ${(k.poster || []).includes(p.navn) ? 'selected' : ''}>${esc(k.navn)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`;
+  }
+  return h;
+}
+
+// Del av beløpet som verken er ført på posten (½-knappen) eller flyttet til en egen del
+const ufordelt = t => Math.round((t.belop - (t.fort ?? t.belop) - S.transaksjoner.filter(x => x.delAv === t.id).reduce((s, x) => s + x.belop, 0)) * 100) / 100;
+/* Del et kjøp på flere plasseringer (f.eks. Tax Free: alkohol, husholdning og privat). Originalen beholdes med restbeløpet,
+   så samme faktura kan leses inn igjen uten duplikater. Delene er egne transaksjoner med delAv = originalens id. */
+function aapneDeling(id) {
+  const t = finnT(id); if (!t || t.status !== 'fort') { toast('Velg en budsjettpost først'); return; }
+  const d = $('#del-dialog'), rest = t.fort ?? t.belop, los = ufordelt(t);
+  d.innerHTML = `<form method="dialog" class="del-form"><h3 style="margin-top:0">Del opp kjøpet</h3>
+    <p>${esc(t.tekst)} · ${datoNo(t.dato)}<br>${krD(t.belop)} kr, ${krD(rest)} kr ligger nå på <b>${esc(t.post)}</b>${los > 0.004 ? ` og ${krD(los)} kr er ikke plassert ennå. Det som ikke er plassert flyttes først` : ''}.</p>
+    <label>Beløp som skal flyttes<br><input id="del-belop" inputmode="decimal" placeholder="f.eks. 250"></label>
+    <label>Flytt til<br><select id="del-utfall">${utfallValg({}, true).map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></label>
+    <label>Merknad<br><input id="del-merknad" placeholder="valgfritt"></label>
+    <div class="rad" style="margin-top:12px"><button value="ok" class="primar">Flytt beløpet</button><button value="avbryt">Avbryt</button></div></form>`;
+  d.querySelector('form').onsubmit = e => {
+    if (!e.submitter || e.submitter.value !== 'ok') return;
+    const mor = finnT(id); if (!mor) return;
+    const igjen = mor.fort ?? mor.belop, fri = ufordelt(mor);
+    const n = Math.round(tilTall($('#del-belop').value) * 100) / 100;
+    if (isNaN(n) || n <= 0 || n > igjen + fri + 0.004) { e.preventDefault(); toast('Beløpet må være mellom 0 og ' + krD(igjen + fri)); return; }
+    const del = { id: nyId(), kort: mor.kort, dato: mor.dato, tekst: mor.tekst, belop: n, kilde: 'deling', delAv: mor.id, merknad: $('#del-merknad').value || '' };
+    brukUtfall(del, $('#del-utfall').value);
+    if (n > fri + 0.004) mor.fort = Math.round((igjen - (n - fri)) * 100) / 100;
+    S.transaksjoner.push(del); S.transaksjoner.sort((a, b) => a.dato.localeCompare(b.dato));
+    lagre(); toast(`${krD(n)} kr flyttet`); tegn();
+  };
+  d.showModal();
+}
+
 /* ---------- handlinger ---------- */
 function finnT(id) { return S.transaksjoner.find(t => t.id === id); }
 function settUtfall(id, u) {
@@ -782,6 +947,19 @@ document.addEventListener('click', async e => {
       if (v == null) break; const n = tilTall(v); if (isNaN(n)) break;
       if (n === t.belop) delete t.fort; else t.fort = n; lagre(); tegn(); break;
     }
+    case 'del-opp': aapneDeling(id); break;
+    case 'angre-del': {
+      const t = finnT(id), mor = t && finnT(t.delAv); if (!t) break;
+      if (!confirm('Angre denne delen? Beløpet føres tilbake på det opprinnelige kjøpet.')) break;
+      if (mor) { const resten = S.transaksjoner.filter(x => x.delAv === mor.id && x.id !== id).reduce((s, x) => s + x.belop, 0); const n = Math.round(Math.min(mor.belop - resten, (mor.fort ?? mor.belop) + t.belop) * 100) / 100; if (Math.abs(n - mor.belop) < 0.005) delete mor.fort; else mor.fort = n; }
+      S.transaksjoner = S.transaksjoner.filter(x => x.id !== id); lagre(); tegn(); break;
+    }
+    case 'lag-kontoer': lagKontoer(); lagre(); tegn(); break;
+    case 'ny-konto': S.kontoer.push({ id: nyId(), navn: 'NY KONTO', poster: [], saldo: null }); lagre(); tegn(); break;
+    case 'slett-konto': if (confirm('Fjerne kontoen fra avstemmingen?')) { S.kontoer = S.kontoer.filter(k => k.id !== id); lagre(); tegn(); } break;
+    case 'apne-konto': ui.apneKonto = ui.apneKonto === id ? null : id; tegn(); break;
+    case 'apne-faktura': ui.apneFaktura = ui.apneFaktura === b.dataset.n ? '' : b.dataset.n; tegn(); break;
+    case 'vis-oppsett': ui.avstemOppsett = !ui.avstemOppsett; tegn(); break;
     case 'slett-trans': if (confirm('Slette denne utgiften?')) { S.transaksjoner = S.transaksjoner.filter(t => t.id !== id); lagre(); tegn(); } break;
     case 'ny-kv': ui.kvitteringFor = id; $('#kvittering-input').click(); break;
     case 'vis-kv': visKvittering(id); break;
@@ -840,6 +1018,11 @@ document.addEventListener('change', e => {
       lagre(); tegn(); break;
     }
     case 'innst': S.innstillinger[el.dataset.k] = v; lagre(); tegn(); break;
+    case 'saldo': { const k = S.kontoer.find(x => x.id === el.dataset.id); if (!k) break; const n = tilTall(v); k.saldo = v.trim() === '' || isNaN(n) ? null : n; k.saldoDato = iDag(); lagre(); tegn(); break; }
+    case 'konto-navn': { const k = S.kontoer.find(x => x.id === el.dataset.id); if (k && v.trim()) { k.navn = v.trim(); lagre(); tegn(); } break; }
+    case 'post-konto': { for (const k of S.kontoer) k.poster = (k.poster || []).filter(p => p !== el.dataset.post); const k = S.kontoer.find(x => x.id === v); if (k) k.poster.push(el.dataset.post); lagre(); tegn(); break; }
+    case 'oppgjor': if (el.checked) S.oppgjor[el.dataset.n] = iDag(); else delete S.oppgjor[el.dataset.n]; lagre(); tegn(); break;
+    case 'kort-direkte': { const k = S.innstillinger.kort.find(x => x.id === el.dataset.id); if (k) { k.direkte = el.checked; lagre(); tegn(); } break; }
     case 'kort': { const k = S.innstillinger.kort[+el.dataset.n]; k[el.dataset.k] = el.dataset.k === 'startdag' ? Math.max(1, Math.min(28, +v || 1)) : v; lagre(); tegn(); break; }
   }
 });
@@ -1081,7 +1264,7 @@ window.addEventListener('online', () => { toast('Nett igjen – synkroniserer');
 window.addEventListener('offline', () => settSynkStatus(UTEN_NETT, false, true));
 
 /* ---------- app på telefonen (PWA): virker uten nett ---------- */
-const APP_VERSJON = 12;
+const APP_VERSJON = 13;
 const erInstallert = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.error(e)));

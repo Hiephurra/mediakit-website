@@ -12,9 +12,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Økonomi">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
-<script src="app.js?v=12" defer></script>
+<script src="app.js?v=13" defer></script>
 </head>
 <body>
 <header class="topp">
@@ -25,6 +25,7 @@
       <button data-fane="svar">Trenger svar <span id="svar-teller" class="teller" hidden></span></button>
       <button data-fane="importer">Legg inn</button>
       <button data-fane="overforing">Overføring</button>
+      <button data-fane="avstemming">Avstemming</button>
       <button data-fane="transaksjoner">Transaksjoner</button>
       <button data-fane="budsjett">Budsjett</button>
       <button data-fane="arkiv">Arkiv</button>
@@ -35,6 +36,7 @@
 <main id="innhold"></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="kvittering-input" accept="image/*,application/pdf" capture="environment" hidden>
+<dialog id="del-dialog"></dialog>
 <dialog id="bilde-dialog"><img alt="Kvittering"><form method="dialog"><button>Lukk</button></form></dialog>
 </body>
 </html>

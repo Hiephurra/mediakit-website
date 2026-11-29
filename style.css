@@ -107,3 +107,19 @@ main { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 @media (max-width: 600px), (pointer: coarse) {
   input, select, textarea { font-size: 16px; }
 }
+
+/* avstemming (v13) */
+tr.klikk { cursor: pointer; } .klikk { cursor: pointer; }
+input.saldo { width: 110px; text-align: right; }
+tr.detalj td { background: var(--accent-soft); }
+#del-dialog { border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; max-width: 420px; width: calc(100% - 32px); background: var(--panel); color: var(--fg); }
+.del-form label { display: block; margin: 8px 0; } .del-form input, .del-form select { width: 100%; }
+.faktura-kort table td { padding: 4px 6px; }
+table.avstem { font-size: .9rem; }
+table.avstem td, table.avstem th { padding: 6px 4px; }
+table.avstem td:first-child { min-width: 118px; overflow-wrap: normal; word-break: normal; }
+@media (max-width: 500px) { input.saldo { width: 84px; padding: 6px; } }
+table.avstem input.saldo { width: 78px !important; min-width: 0; padding: 5px 6px; font-size: 16px; }
+table.avstem td:first-child { min-width: 96px; }
+.faktura-kort table { width: 100%; font-size: .9rem; }
+.faktura-kort table td:first-child { min-width: 130px; width: 45%; overflow-wrap: normal; word-break: normal; }

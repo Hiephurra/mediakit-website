@@ -82,3 +82,15 @@ Familie som handler på parets kort og Vipper tilbake per kjøp skal ikke telle 
 - **Overføring:** panelet «Utlegg for andre» viser antall kjøp, utlegg, betalt tilbake og gjenstående per person.
 - Testet på ekte data: 32 av 58 innbetalinger fant kjøp i eksisterende Amex- og SAS-filer. Resten gjelder desember/november-fakturaer som ikke er lastet inn ennå, og Vipps for ting som ikke ligger på kort.
 - Versjon 12: rettet import av SAS Mastercard. Kolonnen «Utl. beløp» (utenlandsk beløp, 0 på norske kjøp) ble valgt som beløp i stedet for «Beløp», så bare kjøp i utenlandsk valuta kom med, med feil beløp. Trumf-fakturaer er PDF og leses ikke av appen; de ble lest ut med pdftotext og lagt inn via samme import (`tolkRader` + `leggTil`).
+
+## Avstemming (versjon 13, 29.11.2026)
+
+Mål fra brukeren: alt som er ført i budsjettet skal ha dekning på konto, og avvik skal kunne finnes raskt. Banken er Sbanken med én konto per budsjettpost (postkontoer). Fakturaene betales fra Hieps BRUKSKONTO (planlagt flyttet til en egen KORTOPPGJØR-konto). Trumf betales direkte fra HUSHOLDNING.
+
+- **Fane «Avstemming»** (`visAvstemming`). Data: `S.kontoer` [{id, navn, type?: 'brukskonto', poster: [postnavn], saldo, saldoDato}] og `S.oppgjor` {nøkkel: dato}. Begge er nye seksjoner i `SEKSJONER` og synkes som de andre.
+- **Postkontoer:** dekning = saldo − kjøp ført på postene (belopFort) i åpne fakturaer som ikke er overført. Åpen = fakturamåned ≥ `innstillinger.avstemFra`. Overført kan krysses av for hele fakturaen (`overfort['kort:mnd']`, som før) eller per post (`overfort['kort:mnd|post']`, nytt).
+- **Kortoppgjør:** per åpen faktura (kort uten `direkte`): felles, privat per person, utlegg per person (Vipps-koblet), utlegg for andre, jobb, svindel osv. Avkrysning i `S.oppgjor['kort:mnd|privat:Navn']` / `'kort:mnd|Jobb'`. Viser hva som mangler for at fakturaen er dekket.
+- **Kort.direkte** (Oppsett i fanen): kortet betales fra en postkonto, ikke brukskontoen.
+- **Del opp (✂):** lager egne transaksjoner med `kilde: 'deling'`, `delAv: originalens id`. Originalen beholder beløpet (så reimport ikke gir duplikat). Ufordelt beløp (etter ½-knappen) flyttes først, så tas resten fra `fort`. ↩ angrer. Deler læres ikke av `klassifiser` og kobles ikke mot Vipps.
+- Kontonavn og saldoer ligger bare i data, aldri i koden.
+- Versjon 13 er ikke publisert fra Claude-økten (ingen GitHub-innlogging i Cowork-VM-en). Brukeren pusher selv.
